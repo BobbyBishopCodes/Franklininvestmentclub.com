@@ -78,6 +78,19 @@ def fetch_quotes(symbols):
             raise RuntimeError(f"No recent close for {symbol}")
         history = history[[index.date() <= latest_completed_day for index in history.index]]
         recent = recent[[index.date() <= latest_completed_day for index in recent.index]]
+        if not recent.empty and pd.isna(recent["Close"].iloc[-1]):
+            day = recent.index[-1]
+            metadata = ticker.history_metadata
+            close_time = metadata.get("currentTradingPeriod", {}).get("regular", {}).get("end")
+            quote_time = metadata.get("regularMarketTime")
+            price = metadata.get("regularMarketPrice")
+            bar = recent.iloc[-1]
+            if (not isinstance(close_time, datetime) or not isinstance(quote_time, datetime)
+                    or close_time.date() != day.date() or quote_time.date() != day.date()
+                    or not close_time <= quote_time <= market_now or price is None
+                    or not bar["Low"] <= price <= bar["High"]):
+                raise RuntimeError(f"No confirmed regular-session close for {symbol} on {day.date()}")
+            recent.loc[day, "Close"] = price
         valid = recent["Close"].dropna()
         if valid.empty:
             raise RuntimeError(f"No recent close for {symbol}")
